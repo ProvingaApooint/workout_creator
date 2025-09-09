@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Workout Creator</title>
+<style>
+  :root{
+    --bg:#0f1220;
+    --card:#171a2b;
+    --text:#e9eef7;
+    --muted:#9aa7bd;
+    --accent:#7ae582;
+    --accent-2:#64dfdf;
+    --border:#232742;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    background:var(--bg);
+    color:var(--text);
+    line-height:1.5;
+  }
+  header{
+    padding:24px 16px 8px;
+    text-align:center;
+  }
+  h1{margin:0 0 8px;font-size:1.6rem}
+  p.lead{margin:0 auto 12px;color:var(--muted);max-width:780px}
+  .container{max-width:1000px;margin:0 auto;padding:0 14px 32px}
+  .grid{display:grid;grid-template-columns:1fr;gap:16px}
+  @media (min-width: 900px){
+    .grid{grid-template-columns:360px 1fr}
+  }
+  .card{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:14px;
+  }
+  .card h2{font-size:1.1rem;margin:0 0 10px}
+  label{display:block;margin:10px 0 6px;color:var(--muted)}
+  select,input[type="number"],input[type="text"]{
+    width:100%;padding:10px 12px;border:1px solid var(--border);
+    background:#0b0e1a;color:var(--text);border-radius:10px;
+    outline:none;
+  }
+  .row{display:flex;gap:10px}
+  .row > *{flex:1}
+  .btn{
+    background:var(--accent);
+    color:#00130b;
+    border:none;border-radius:10px;padding:12px 14px;
+    font-weight:700;cursor:pointer;
+  }
+  .btn.secondary{background:#2a2f49;color:var(--text);border:1px solid var(--border)}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+  .pill{
+    display:inline-block;padding:3px 8px;border-radius:999px;
+    background:#0b0e1a;border:1px solid var(--border);color:var(--muted);
+    font-size:.78rem;margin-right:6px;margin-bottom:6px;
+  }
+  .list{display:grid;gap:10px}
+  .day{
+    border:1px solid var(--border);border-radius:12px;padding:12px;
+    background:#0f1324;
+  }
+  .day h3{margin:0 0 8px;font-size:1rem}
+  .ex{display:flex;align-items:center;justify-content:space-between;padding:8px;border-top:1px dashed var(--border)}
+  .ex:first-of-type{border-top:none}
+  .ex-name{font-weight:600}
+  .ex-meta{color:var(--muted);font-size:.85rem}
+  .fav-list{max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:8px;background:#0b0e1a}
+  .fav-item{display:flex;align-items:center;gap:8px;padding:6px}
+  .search{margin-bottom:8px}
+  small.help{color:var(--muted)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .success{color:#7ae582}
+</style>
+</head>
+<body>
+<header>
+  <h1>Workout Creator</h1>
+  <p class="lead">Generate a balanced, bias-aware training plan using your split, days, priority muscle group, and hard‑locked favorites. Exercises are ranked by effectiveness and volume-balanced across your week. Default reps are <strong>3×5–9</strong>.</p>
+</header>
+
+<div class="container grid">
+  <div class="card">
+    <h2>Inputs</h2>
+    <label for="split">Split</label>
+    <select id="split">
+      <option value="ppl">Push / Pull / Legs</option>
+      <option value="bro">Bro split</option>
+      <option value="full">Full body</option>
+    </select>
+
+    <div class="row">
+      <div>
+        <label for="days">Days / week</label>
+        <input id="days" type="number" min="1" max="7" value="5"/>
+      </div>
+      <div>
+        <label for="perday">Exercises per day</label>
+        <input id="perday" type="number" min="3" max="10" value="6"/>
+      </div>
+    </div>
+
+    <label for="priority">Priority muscle (optional)</label>
+    <select id="priority">
+      <option value="">None</option>
+      <option>Chest</option>
+      <option>Back</option>
+      <option>Quads</option>
+      <option>Glutes</option>
+      <option>Hamstrings</option>
+      <option>Shoulders</option>
+      <option>Biceps</option>
+      <option>Triceps</option>
+      <option>Calves</option>
+      <option>Core</option>
+    </select>
+
+    <label>Favorites (hard‑locked)</label>
+    <input id="favSearch" class="search" type="text" placeholder="Search any exercise..."/>
+    <div id="favList" class="fav-list"></div>
+    <small class="help">Favorites will be placed first on appropriate days and counted toward each day's quota.</small>
+
+    <div class="toolbar">
+      <button id="generate" class="btn">Generate plan</button>
+      <button id="copy" class="btn secondary" disabled>Copy to clipboard</button>
+      <button id="download" class="btn secondary" disabled>Download CSV</button>
+      <span id="status" class="pill"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Plan</h2>
+    <div id="summary" class="pill"></div>
+    <div id="plan" class="list"></div>
+  </div>
+</div>
+
+<script>
+/*** Data ***/
+// Combined, ranked exercise database (group, name, weight).
+const EXERCISES = [
+  // --- GLUTES ---
+  {id:"GL001",group:"Glutes",exercise:"Walking Lunges",weight:100},
+  {id:"GL002",group:"Glutes",exercise:"Machine Hip Abduction (leaning forward)",weight:90},
+  {id:"GL003",group:"Glutes",exercise:"Foot-Elevated Smith Machine Lunge",weight:90},
+  {id:"GL004",group:"Glutes",exercise:"45° Back Extension (rounded upper back)",weight:90},
+  {id:"GL005",group:"Glutes",exercise:"Hip Thrust Machine",weight:80},
+  {id:"GL006",group:"Glutes",exercise:"Single-Leg Dumbbell Hip Thrust",weight:75},
+  {id:"GL007",group:"Glutes",exercise:"Barbell Squat",weight:75},
+  {id:"GL008",group:"Glutes",exercise:"Smith Machine Squat",weight:75},
+  {id:"GL009",group:"Glutes",exercise:"Bulgarian Split Squat",weight:80},
+  {id:"GL010",group:"Glutes",exercise:"Step-Ups (above-knee height)",weight:70},
+  {id:"GL011",group:"Glutes",exercise:"Glute Kickbacks (machine or bench)",weight:70},
+  {id:"GL012",group:"Glutes",exercise:"Smith Machine Lunge",weight:80},
+  {id:"GL013",group:"Glutes",exercise:"Romanian Deadlift",weight:80},
+  {id:"GL014",group:"Glutes",exercise:"Barbell Hip Thrust",weight:60},
+  {id:"GL015",group:"Glutes",exercise:"Cable Hip Abductions",weight:55},
+  {id:"GL016",group:"Glutes",exercise:"Curtsy Lunge",weight:50},
+  {id:"GL017",group:"Glutes",exercise:"Conventional Deadlift",weight:50},
+  {id:"GL018",group:"Glutes",exercise:"Sumo Deadlift",weight:60},
+  {id:"GL019",group:"Glutes",exercise:"Cable Pull-Through",weight:50},
+  {id:"GL020",group:"Glutes",exercise:"Glute Bridge",weight:50},
+  {id:"GL021",group:"Glutes",exercise:"Frog Pumps",weight:45},
+  {id:"GL022",group:"Glutes",exercise:"Lateral Band Walk",weight:40},
+  {id:"GL023",group:"Glutes",exercise:"Donkey Kicks",weight:20},
+  {id:"GL024",group:"Glutes",exercise:"Fire Hydrants",weight:20},
+  {id:"GL025",group:"Glutes",exercise:"Kettlebell Swings",weight:20},
+
+  // --- CHEST ---
+  {id:"CH001",group:"Chest",exercise:"Machine Chest Press",weight:100},
+  {id:"CH002",group:"Chest",exercise:"Seated Cable Pec Fly",weight:90},
+  {id:"CH003",group:"Chest",exercise:"Barbell Bench Press",weight:75},
+  {id:"CH004",group:"Chest",exercise:"Incline Barbell Bench Press",weight:75},
+  {id:"CH005",group:"Chest",exercise:"Flat Dumbbell Press",weight:75},
+  {id:"CH006",group:"Chest",exercise:"Incline Dumbbell Press",weight:75},
+  {id:"CH007",group:"Chest",exercise:"Smith Machine Bench Press (Flat & Incline)",weight:75},
+  {id:"CH008",group:"Chest",exercise:"Cable Crossover",weight:75},
+  {id:"CH009",group:"Chest",exercise:"Pec Deck Machine",weight:75},
+  {id:"CH010",group:"Chest",exercise:"Dumbbell Fly (Stretch-Only Partials)",weight:75},
+  {id:"CH011",group:"Chest",exercise:"Deficit Push-Up",weight:75},
+  {id:"CH012",group:"Chest",exercise:"Guillotine Dumbbell Press",weight:75},
+  {id:"CH013",group:"Chest",exercise:"Cable Press Around",weight:75},
+  {id:"CH014",group:"Chest",exercise:"Decline Barbell Bench Press",weight:55},
+  {id:"CH015",group:"Chest",exercise:"Decline Dumbbell Press",weight:55},
+  {id:"CH016",group:"Chest",exercise:"Standard Push-Up",weight:55},
+  {id:"CH017",group:"Chest",exercise:"Banded Push-Up",weight:55},
+  {id:"CH018",group:"Chest",exercise:"Dumbbell Pullover (Lat-biased)",weight:40},
+  {id:"CH019",group:"Chest",exercise:"Floor Press",weight:40},
+  {id:"CH020",group:"Chest",exercise:"Bench Dips (Chest-focused)",weight:40},
+  {id:"CH021",group:"Chest",exercise:"Plyometric Push-Ups",weight:20},
+  {id:"CH022",group:"Chest",exercise:"Dumbbell Pullover (Lat-focused misused)",weight:20},
+  {id:"CH023",group:"Chest",exercise:"Plate Press",weight:10},
+  {id:"CH024",group:"Chest",exercise:"Hex Press",weight:10},
+  {id:"CH025",group:"Chest",exercise:"Crossbody Standing Dumbbell Fly",weight:10},
+  {id:"CH026",group:"Chest",exercise:"One-Arm Dumbbell Press",weight:10},
+  {id:"CH027",group:"Chest",exercise:"Guillotine Barbell Press",weight:10},
+
+  // --- TRICEPS ---
+  {id:"TR001",group:"Triceps",exercise:"Overhead Cable Triceps Extension",weight:100},
+  {id:"TR002",group:"Triceps",exercise:"EZ-Bar Skull Crushers",weight:90},
+  {id:"TR003",group:"Triceps",exercise:"Bar Cable Pressdown",weight:75},
+  {id:"TR004",group:"Triceps",exercise:"Overhead Cable Extension (Rope)",weight:75},
+  {id:"TR005",group:"Triceps",exercise:"One-Arm Dumbbell Overhead Extension",weight:75},
+  {id:"TR006",group:"Triceps",exercise:"Smith Machine JM Press",weight:75},
+  {id:"TR007",group:"Triceps",exercise:"Close-Grip Bench Press",weight:75},
+  {id:"TR008",group:"Triceps",exercise:"Katana Triceps Extension",weight:75},
+  {id:"TR009",group:"Triceps",exercise:"Cable Triceps Kickback",weight:75},
+  {id:"TR010",group:"Triceps",exercise:"Dumbbell Skull Crushers",weight:75},
+  {id:"TR011",group:"Triceps",exercise:"Rope Cable Pressdown",weight:55},
+  {id:"TR012",group:"Triceps",exercise:"Dumbbell French Press (Both Arms)",weight:55},
+  {id:"TR013",group:"Triceps",exercise:"Barbell JM Press",weight:55},
+  {id:"TR014",group:"Triceps",exercise:"Close-Grip Weighted Dips",weight:55},
+  {id:"TR015",group:"Triceps",exercise:"Machine Dips",weight:55},
+  {id:"TR016",group:"Triceps",exercise:"Diamond Push-Ups",weight:55},
+  {id:"TR017",group:"Triceps",exercise:"Reverse Grip Pressdown",weight:40},
+  {id:"TR018",group:"Triceps",exercise:"Dumbbell Kickbacks",weight:40},
+  {id:"TR019",group:"Triceps",exercise:"Bench Dips",weight:40},
+  {id:"TR020",group:"Triceps",exercise:"Close-Grip Push-Ups",weight:40},
+
+  // --- SHOULDERS ---
+  {id:"SH001",group:"Shoulders",exercise:"Cable Lateral Raise",weight:100},
+  {id:"SH002",group:"Shoulders",exercise:"Reverse Pec Deck (Sideways Seated)",weight:90},
+  {id:"SH003",group:"Shoulders",exercise:"Machine Shoulder Press",weight:90},
+  {id:"SH004",group:"Shoulders",exercise:"Reverse Cable Crossover",weight:90},
+  {id:"SH005",group:"Shoulders",exercise:"Cable Y-Raise",weight:90},
+  {id:"SH006",group:"Shoulders",exercise:"Behind-the-Back Cuffed Lateral Raise",weight:90},
+  {id:"SH007",group:"Shoulders",exercise:"Lean-In Dumbbell Lateral Raise",weight:75},
+  {id:"SH008",group:"Shoulders",exercise:"Seated Dumbbell Shoulder Press",weight:75},
+  {id:"SH009",group:"Shoulders",exercise:"Arnold-Style Side-Lying Raise",weight:75},
+  {id:"SH010",group:"Shoulders",exercise:"Machine Lateral Raise (Atlantis)",weight:75},
+  {id:"SH011",group:"Shoulders",exercise:"Rope Face Pull (Underhand/External)",weight:75},
+  {id:"SH012",group:"Shoulders",exercise:"Dumbbell Shoulder Press",weight:75},
+  {id:"SH013",group:"Shoulders",exercise:"Cable Press Around",weight:75},
+  {id:"SH014",group:"Shoulders",exercise:"Strict Form Front Raises",weight:75},
+  {id:"SH015",group:"Shoulders",exercise:"Standard Dumbbell Lateral Raise",weight:55},
+  {id:"SH016",group:"Shoulders",exercise:"Leaning-Away Dumbbell Lateral Raise",weight:55},
+  {id:"SH017",group:"Shoulders",exercise:"Super ROM Lateral Raise",weight:55},
+  {id:"SH018",group:"Shoulders",exercise:"Standing Barbell Overhead Press",weight:55},
+  {id:"SH019",group:"Shoulders",exercise:"Seated Barbell Overhead Press",weight:55},
+  {id:"SH020",group:"Shoulders",exercise:"Upright Row (Rope Cable)",weight:55},
+  {id:"SH021",group:"Shoulders",exercise:"Bent-Over Reverse Dumbbell Fly",weight:55},
+  {id:"SH023",group:"Shoulders",exercise:"Banded Lateral Raise",weight:40},
+  {id:"SH024",group:"Shoulders",exercise:"Front Raise (DB/Cable/Machine)",weight:20},
+
+  // --- BICEPS ---
+  {id:"BI001",group:"Biceps",exercise:"Face-Away Bayesian Cable Curl",weight:100},
+  {id:"BI002",group:"Biceps",exercise:"Machine Preacher Curl",weight:90},
+  {id:"BI003",group:"Biceps",exercise:"45° Preacher Curl (Standard)",weight:90},
+  {id:"BI004",group:"Biceps",exercise:"Hammer Grip Preacher Curl",weight:90},
+  {id:"BI005",group:"Biceps",exercise:"EZ-Bar Curl",weight:75},
+  {id:"BI006",group:"Biceps",exercise:"Standing Dumbbell Curl (Both Arms)",weight:75},
+  {id:"BI007",group:"Biceps",exercise:"Incline Dumbbell Curl",weight:75},
+  {id:"BI008",group:"Biceps",exercise:"Lying Dumbbell Curl",weight:75},
+  {id:"BI009",group:"Biceps",exercise:"Modified 21s (Short → Full → Long)",weight:75},
+  {id:"BI010",group:"Biceps",exercise:"Cable Curl (Standard)",weight:75},
+  {id:"BI011",group:"Biceps",exercise:"Strict Curl",weight:75},
+  {id:"BI012",group:"Biceps",exercise:"Cheat Curl (Controlled Eccentric)",weight:75},
+  {id:"BI013",group:"Biceps",exercise:"Inverse Zottman Curl",weight:75},
+  {id:"BI014",group:"Biceps",exercise:"Hammer Curl (Dumbbell)",weight:75},
+  {id:"BI015",group:"Biceps",exercise:"New Bayesian 90° Cable Variation",weight:75},
+  {id:"BI016",group:"Biceps",exercise:"Barbell Curl",weight:55},
+  {id:"BI017",group:"Biceps",exercise:"Flat Bench Curl",weight:55},
+  {id:"BI018",group:"Biceps",exercise:"Chin-Up",weight:55},
+  {id:"BI019",group:"Biceps",exercise:"Incline Cable Curl",weight:55},
+  {id:"BI020",group:"Biceps",exercise:"Scott Curl",weight:40},
+  {id:"BI021",group:"Biceps",exercise:"Drag Curl",weight:40},
+  {id:"BI022",group:"Biceps",exercise:"Spider Curl",weight:40},
+  {id:"BI023",group:"Biceps",exercise:"Traditional 21s",weight:40},
+  {id:"BI024",group:"Biceps",exercise:"Waiter Curl",weight:10},
+
+  // --- QUADS ---
+  {id:"QU001",group:"Quads",exercise:"Hack Squat",weight:100},
+  {id:"QU002",group:"Quads",exercise:"Barbell Back Squat (High Bar)",weight:90},
+  {id:"QU003",group:"Quads",exercise:"Smith Machine Squat",weight:90},
+  {id:"QU004",group:"Quads",exercise:"Pendulum Squat",weight:90},
+  {id:"QU005",group:"Quads",exercise:"Bulgarian Split Squat",weight:90},
+  {id:"QU006",group:"Quads",exercise:"Barbell Front Squat",weight:75},
+  {id:"QU007",group:"Quads",exercise:"Low Bar Back Squat",weight:75},
+  {id:"QU008",group:"Quads",exercise:"45° Leg Press",weight:75},
+  {id:"QU009",group:"Quads",exercise:"Leg Extension (Seat Back)",weight:75},
+  {id:"QU010",group:"Quads",exercise:"Reverse Nordic Curl",weight:75},
+  {id:"QU011",group:"Quads",exercise:"Sissy Squat",weight:75},
+  {id:"QU012",group:"Quads",exercise:"Lunges",weight:55},
+  {id:"QU013",group:"Quads",exercise:"Goblet Squat",weight:55},
+  {id:"QU014",group:"Quads",exercise:"Horizontal Leg Press",weight:40},
+  {id:"QU015",group:"Quads",exercise:"Step-Ups",weight:40},
+  {id:"QU016",group:"Quads",exercise:"Pistol Squat",weight:40},
+  {id:"QU017",group:"Quads",exercise:"Deadlift (for quads)",weight:40},
+  {id:"QU018",group:"Quads",exercise:"Bosu Ball Squat",weight:10},
+  {id:"QU019",group:"Quads",exercise:"Squat + Press / Lunge + Curl",weight:10},
+  {id:"QU020",group:"Quads",exercise:"Jump Squats",weight:10},
+
+  // --- BACK ---
+  {id:"BA001",group:"Back",exercise:"Chest-Supported Row",weight:100},
+  {id:"BA002",group:"Back",exercise:"Wide-Grip Lat Pulldown",weight:90},
+  {id:"BA003",group:"Back",exercise:"Neutral-Grip Lat Pulldown",weight:90},
+  {id:"BA004",group:"Back",exercise:"Half-Kneeling Single-Arm Lat Pulldown",weight:90},
+  {id:"BA005",group:"Back",exercise:"Meadows Row",weight:90},
+  {id:"BA006",group:"Back",exercise:"Close-Grip Seated Cable Row",weight:90},
+  {id:"BA007",group:"Back",exercise:"Wide-Grip Seated Cable Row",weight:90},
+  {id:"BA008",group:"Back",exercise:"Wide-Grip Pull-Up",weight:75},
+  {id:"BA009",group:"Back",exercise:"Neutral-Grip Pull-Up",weight:75},
+  {id:"BA010",group:"Back",exercise:"One-Arm Dumbbell Row",weight:75},
+  {id:"BA011",group:"Back",exercise:"Croc Row",weight:75},
+  {id:"BA012",group:"Back",exercise:"Deficit Pendlay Row",weight:75},
+  {id:"BA013",group:"Back",exercise:"Seated/Lying Face Pull",weight:75},
+  {id:"BA014",group:"Back",exercise:"Cable Lat Pullover (Lat Prayer)",weight:75},
+  {id:"BA015",group:"Back",exercise:"Dumbbell Lat Pullover (Stretch-focused)",weight:75},
+  {id:"BA016",group:"Back",exercise:"Barbell Row (Standard)",weight:55},
+  {id:"BA017",group:"Back",exercise:"Pendlay Row",weight:55},
+  {id:"BA018",group:"Back",exercise:"Freestanding T-Bar Row",weight:55},
+  {id:"BA019",group:"Back",exercise:"Chin-Up",weight:55},
+  {id:"BA020",group:"Back",exercise:"Modified Rope Face Pull (Standing)",weight:55},
+  {id:"BA021",group:"Back",exercise:"Deadlift (for spinal erectors)",weight:55},
+  {id:"BA022",group:"Back",exercise:"Inverted Row",weight:40},
+  {id:"BA023",group:"Back",exercise:"Yates Row",weight:40},
+  {id:"BA024",group:"Back",exercise:"Above-the-Knee Rack Pull",weight:20},
+  {id:"BA025",group:"Back",exercise:"Renegade Row",weight:10},
+  {id:"BA026",group:"Back",exercise:"Combo Rows (Row + Curl/Kickback/Press)",weight:10},
+  {id:"BA027",group:"Back",exercise:"Rack Pull (for hypertrophy)",weight:10},
+
+  // --- CORE ---
+  {id:"CO001",group:"Core",exercise:"Ab Wheel Rollout",weight:100},
+  {id:"CO002",group:"Core",exercise:"Hanging Leg Raise",weight:90},
+  {id:"CO003",group:"Core",exercise:"Cable Crunch",weight:85},
+  {id:"CO004",group:"Core",exercise:"Dragon Flag",weight:75},
+  {id:"CO005",group:"Core",exercise:"Pallof Press",weight:75},
+  {id:"CO006",group:"Core",exercise:"Dead Bug",weight:75},
+  {id:"CO007",group:"Core",exercise:"Plank",weight:65},
+  {id:"CO008",group:"Core",exercise:"Crunch",weight:55},
+  {id:"CO009",group:"Core",exercise:"Russian Twist",weight:55},
+  {id:"CO010",group:"Core",exercise:"Bicycle Crunch",weight:55},
+  {id:"CO011",group:"Core",exercise:"Mountain Climber",weight:55},
+  {id:"CO012",group:"Core",exercise:"Leg Raise (Lying)",weight:40},
+  {id:"CO013",group:"Core",exercise:"Stability Ball Rollout",weight:40},
+  {id:"CO014",group:"Core",exercise:"Sit-Up",weight:40},
+
+  // --- CALVES ---
+  {id:"CA001",group:"Calves",exercise:"Standing Calf Raise",weight:90},
+  {id:"CA002",group:"Calves",exercise:"Seated Calf Raise",weight:90},
+  {id:"CA003",group:"Calves",exercise:"Donkey Calf Raise",weight:75},
+  {id:"CA004",group:"Calves",exercise:"Leg Press Calf Raise",weight:75},
+  {id:"CA005",group:"Calves",exercise:"Single-Leg Calf Raise",weight:55},
+  {id:"CA006",group:"Calves",exercise:"Smith Machine Calf Raise",weight:55},
+  {id:"CA007",group:"Calves",exercise:"Calf Press on Leg Press",weight:55},
+  {id:"CA008",group:"Calves",exercise:"Jump Rope",weight:40},
+  {id:"CA009",group:"Calves",exercise:"Farmers Walk on Toes",weight:40},
+
+  // --- HAMSTRINGS ---
+  {id:"HA001",group:"Hamstrings",exercise:"Nordic Ham Curl",weight:100},
+  {id:"HA002",group:"Hamstrings",exercise:"Glute-Ham Raise",weight:90},
+  {id:"HA003",group:"Hamstrings",exercise:"Romanian Deadlift",weight:85},
+  {id:"HA004",group:"Hamstrings",exercise:"Stiff-Leg Deadlift",weight:75},
+  {id:"HA005",group:"Hamstrings",exercise:"Good Morning",weight:75},
+  {id:"HA006",group:"Hamstrings",exercise:"Single-Leg RDL",weight:75},
+  {id:"HA007",group:"Hamstrings",exercise:"Lying Leg Curl",weight:65},
+  {id:"HA008",group:"Hamstrings",exercise:"Seated Leg Curl",weight:65},
+  {id:"HA009",group:"Hamstrings",exercise:"Cable Pull-Through",weight:55},
+  {id:"HA010",group:"Hamstrings",exercise:"Kettlebell Swing",weight:40},
+  {id:"HA011",group:"Hamstrings",exercise:"Deadlift (Conventional)",weight:40}
+];
+
+// Build favorite checkboxes with search
+const favList = document.getElementById('favList');
+const favSearch = document.getElementById('favSearch');
+let favChecked = new Set();
+
+function renderFavs(filter=""){
+  favList.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  const items = EXERCISES
+    .slice()
+    .sort((a,b)=>a.exercise.localeCompare(b.exercise));
+  for(const ex of items){
+    if(filter && !ex.exercise.toLowerCase().includes(filter.toLowerCase())) continue;
+    const row = document.createElement('label');
+    row.className = 'fav-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = favChecked.has(ex.id);
+    cb.addEventListener('change', e=>{
+      if(e.target.checked) favChecked.add(ex.id); else favChecked.delete(ex.id);
+    });
+    const span = document.createElement('span');
+    span.textContent = ex.exercise + " ";
+    const pill = document.createElement('span');
+    pill.className='pill';
+    pill.textContent = ex.group;
+    row.appendChild(cb);
+    row.appendChild(span);
+    row.appendChild(pill);
+    frag.appendChild(row);
+  }
+  favList.appendChild(frag);
+}
+favSearch.addEventListener('input', e=>renderFavs(e.target.value));
+renderFavs();
+
+/*** Plan generation ***/
+const SPLITS = {
+  ppl: [
+    ["Chest","Shoulders","Triceps"], // Push
+    ["Back","Biceps"],               // Pull
+    ["Quads","Hamstrings","Glutes","Calves","Core"] // Legs
+  ],
+  bro: [
+    ["Chest"],
+    ["Back"],
+    ["Shoulders"],
+    ["Biceps","Triceps"],
+    ["Quads","Hamstrings","Glutes","Calves","Core"]
+  ],
+  full: [
+    // for full body we simply use all groups each day, but the allocator
+    // will rotate to keep variety. We'll represent with a single group
+    // list and reuse for all days.
+    ["Chest","Back","Quads","Hamstrings","Glutes","Shoulders","Biceps","Triceps","Calves","Core"]
+  ]
+};
+
+function groupsForDay(split, dayIndex){
+  const arr = SPLITS[split];
+  if(split==="full") return arr[0];
+  return arr[dayIndex % arr.length];
+}
+
+function pickExercises({split, days, perDay, priority, favorites}){
+  // Pre-sort per group by weight
+  const byGroup = {};
+  for(const ex of EXERCISES){
+    if(!byGroup[ex.group]) byGroup[ex.group] = [];
+    byGroup[ex.group].push(ex);
+  }
+  Object.values(byGroup).forEach(list=>list.sort((a,b)=>b.weight - a.weight));
+
+  // Store favorites object for quick check
+  const favSet = new Set(favorites);
+  const used = new Set();
+  const plan = [];
+
+  for(let d=0; d<days; d++){
+    const dayGroups = groupsForDay(split, d);
+    // Determine quota per group
+    const baseQuota = Math.max(1, Math.floor(perDay / dayGroups.length));
+    const remainder = perDay - baseQuota * dayGroups.length;
+    const quota = {};
+    dayGroups.forEach((g,i)=>quota[g] = baseQuota + (i<remainder?1:0));
+    // Priority bias: +1 slot on days containing that group
+    if(priority && dayGroups.includes(priority)){
+      quota[priority] = (quota[priority]||0) + 1;
+    }
+
+    const dayList = [];
+    // 1) Place favorites that match day groups
+    for(const g of dayGroups){
+      if(quota[g]<=0) continue;
+      const favs = (byGroup[g]||[]).filter(ex=>favSet.has(ex.id) && !used.has(ex.id));
+      for(const ex of favs){
+        if(quota[g]<=0) break;
+        dayList.push(ex);
+        used.add(ex.id);
+        quota[g]--;
+      }
+    }
+    // 2) Fill remaining with top-weighted not used yet
+    // Round-robin through groups to keep variety
+    let safety = 1000;
+    while(dayList.length < perDay && safety-- > 0){
+      let filledSomething = false;
+      for(const g of dayGroups){
+        if(quota[g] && quota[g] > 0){
+          const pool = (byGroup[g]||[]).filter(ex=>!used.has(ex.id) && !favSet.has(ex.id));
+          if(pool.length){
+            dayList.push(pool[0]);
+            used.add(pool[0].id);
+            quota[g]--;
+            filledSomething = true;
+            if(dayList.length >= perDay) break;
+          }else{
+            quota[g]=0;
+          }
+        }
+      }
+      if(!filledSomething) break; // nothing left to add
+    }
+
+    // If still short (not enough group supply), backfill globally by weight
+    if(dayList.length < perDay){
+      const globalPool = EXERCISES
+        .filter(ex=>!used.has(ex.id))
+        .sort((a,b)=>b.weight - a.weight);
+      for(const ex of globalPool){
+        dayList.push(ex);
+        used.add(ex.id);
+        if(dayList.length>=perDay) break;
+      }
+    }
+
+    plan.push({day:d+1, groups:dayGroups, items:dayList});
+  }
+  return plan;
+}
+
+/*** UI wiring ***/
+const elSplit = document.getElementById('split');
+const elDays = document.getElementById('days');
+const elPerDay = document.getElementById('perday');
+const elPriority = document.getElementById('priority');
+const elPlan = document.getElementById('plan');
+const elSummary = document.getElementById('summary');
+const btnGenerate = document.getElementById('generate');
+const btnCopy = document.getElementById('copy');
+const btnDownload = document.getElementById('download');
+const status = document.getElementById('status');
+
+function renderPlan(plan){
+  elPlan.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for(const day of plan){
+    const wrap = document.createElement('div');
+    wrap.className = 'day';
+    const h = document.createElement('h3');
+    h.textContent = `Day ${day.day}  ·  ${day.groups.join(' / ')}`;
+    wrap.appendChild(h);
+    day.items.forEach(ex=>{
+      const row = document.createElement('div');
+      row.className = 'ex';
+      const left = document.createElement('div');
+      left.innerHTML = `<div class="ex-name">${ex.exercise}</div><div class="ex-meta">${ex.group} · 3×5–9</div>`;
+      const right = document.createElement('div');
+      right.className = 'pill';
+      right.textContent = ex.weight;
+      row.appendChild(left);
+      row.appendChild(right);
+      wrap.appendChild(row);
+    });
+    frag.appendChild(wrap);
+  }
+  elPlan.appendChild(frag);
+}
+
+function planToMarkdown(plan){
+  let md = `# Workout Plan\n\n`;
+  for(const day of plan){
+    md += `## Day ${day.day} — ${day.groups.join(' / ')}\n`;
+    for(const ex of day.items){
+      md += `- ${ex.exercise} (${ex.group}) — 3x5–9\n`;
+    }
+    md += `\n`;
+  }
+  return md;
+}
+function planToCSV(plan){
+  const rows = [['day','groups','exercise','group','sets_reps','weight']];
+  for(const day of plan){
+    for(const ex of day.items){
+      rows.push([day.day, day.groups.join(' / '), ex.exercise, ex.group, '3x5-9', ex.weight]);
+    }
+  }
+  return rows.map(r=>r.map(x=>String(x).includes(',')?`"${x}"`:x).join(',')).join('\n');
+}
+
+btnGenerate.addEventListener('click', ()=>{
+  const split = elSplit.value;
+  const days = Math.max(1, Math.min(7, parseInt(elDays.value||'5',10)));
+  const perDay = Math.max(3, Math.min(10, parseInt(elPerDay.value||'6',10)));
+  const priority = elPriority.value || "";
+  const favorites = Array.from(favChecked.values());
+  const plan = pickExercises({split, days, perDay, priority, favorites});
+  renderPlan(plan);
+  elSummary.textContent = `${split.toUpperCase()} · ${days} days/week · ${perDay} exercises/day` + (priority?` · priority: ${priority}`:"");
+  btnCopy.disabled = false;
+  btnDownload.disabled = false;
+  status.textContent = "Plan ready";
+  status.classList.add('success');
+});
+
+btnCopy.addEventListener('click', ()=>{
+  // build markdown and copy
+  const nodes = document.querySelectorAll('.day');
+  if(!nodes.length){return;}
+  const split = elSplit.value;
+  const days = Math.max(1, Math.min(7, parseInt(elDays.value||'5',10)));
+  const perDay = Math.max(3, Math.min(10, parseInt(elPerDay.value||'6',10)));
+  const priority = elPriority.value || "";
+  const favorites = Array.from(favChecked.values());
+  const plan = pickExercises({split, days, perDay, priority, favorites});
+  const md = planToMarkdown(plan);
+  navigator.clipboard.writeText(md).then(()=>{
+    status.textContent = "Copied";
+  });
+});
+
+btnDownload.addEventListener('click', ()=>{
+  const split = elSplit.value;
+  const days = Math.max(1, Math.min(7, parseInt(elDays.value||'5',10)));
+  const perDay = Math.max(3, Math.min(10, parseInt(elPerDay.value||'6',10)));
+  const priority = elPriority.value || "";
+  const favorites = Array.from(favChecked.values());
+  const plan = pickExercises({split, days, perDay, priority, favorites});
+  const csv = planToCSV(plan);
+  const blob = new Blob([csv], {type:"text/csv"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'workout_plan.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  status.textContent = "CSV downloaded";
+});
+</script>
+</body>
+</html>
